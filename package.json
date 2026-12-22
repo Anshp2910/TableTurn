@@ -1,0 +1,31 @@
+{
+  "name": "tableturn",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "dev": "ts-node src/index.ts",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Anshp2910/TableTurn.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/Anshp2910/TableTurn/issues"
+  },
+  "homepage": "https://github.com/Anshp2910/TableTurn#readme",
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "express": "^5.3.0",
+    "ts-node": "^10.9.2",
+    "typescript": "^7.1.2"
+  }
+}
