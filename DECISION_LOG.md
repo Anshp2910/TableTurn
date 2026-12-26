@@ -31,6 +31,9 @@ The following Slice 1 approval blockers were addressed in the Design Document (v
 - **D-008 confirmed:** Payments are card-only in INR (`₹`); no foreign currency conversion, acceptance, or display.
 - **D-010 added:** Exact Happy Hour start/end cutoff times are configurable settings (not hardcoded) pending client confirmation of the official window.
 
+## Formal Approval — 2026-12-26 (Marissa Fernandes, Operations Manager, Email dated 26 Dec 2026)
+Marissa Fernandes formally **approved Design Document v1.1** and **authorized building Slice 1 only**. Build freeze remains active — no Slice 2 features, extra dashboards, multi-currency support, split-GST bill toggles, or unapproved enhancements shall be implemented until further written approval.
+
 ## Open Items for Friday Status Update
 - **D-003:** Confirm final handling/pricing for `"MRP"` and blank menu rows.
 - **D-004:** Confirm canonical station names and `"ANJUM"` → `"Anjuna"` mapping.

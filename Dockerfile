@@ -7,7 +7,7 @@ COPY package*.json ./
 RUN npm install
 
 # Copy source code
-COPY tsconfig.json ./
+COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src
 
 # Build TypeScript
