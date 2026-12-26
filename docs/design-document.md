@@ -1,6 +1,6 @@
 # Design Document — Sunset Shacks LLP (POS & Menu Import)
 
-**Version:** 1.0  
+**Version:** 1.1  
 **Date:** 26 December 2026  
 **Deadline:** 28 December 2026  
 **Author / SPOC:** Ansh Patel  
@@ -10,12 +10,12 @@
 ---
 
 ## 1. Overview & Scope
-This document defines the data model, menu file ingestion pipeline, measurable acceptance targets (Section 4), and key risks for **Sunset Shacks LLP**. Development is intentionally paused after the first vertical slice pending formal approval from Marissa Fernandes.
+This document defines the data model, menu file ingestion pipeline, measurable acceptance targets (Section 6), and key risks for **Sunset Shacks LLP**. Development is intentionally paused after the first vertical slice pending formal approval from Marissa Fernandes.
 
 All rules below reflect the **Decision Log (`docs/decision-log.md`)** updated through **26 December 2026**:
 
-- **Confirmed rules:** `D-001` (SPOC), `D-002` (Happy Hour bar-only, 70% rounded to nearest ₹10), `D-006` (GST: Food 5%, Bar 18%, Beach Rentals 18%), `D-007` (part payments keep tab `OPEN`), `D-008` (INR-only card billing, no foreign currency).
-- **Working assumptions (configurable, pending final sign-off):** `D-003` (flag `"MRP"` / blank prices, no default price), `D-004` (`"ANJUM"` → `Anjuna`, collapse station variants), `D-005` (Morjim pizza → `Kitchen`), `D-009` (single combined `GST` line on printed tab bill).
+- **Confirmed rules:** `D-001` (SPOC), `D-002` (Happy Hour bar-only, 70% rounded to nearest ₹10, evaluated strictly by item `ordered_at` timestamp), `D-006` (GST: Food 5%, Bar 18%, Beach Rentals 18%), `D-007` (part payments keep tab `OPEN`), `D-008` (INR-only card billing, no foreign currency).
+- **Working assumptions (configurable, pending final sign-off):** `D-003` (flag `"MRP"` / blank prices, no default price), `D-004` (`"ANJUM"` → `Anjuna`, collapse station variants), `D-005` (Morjim pizza → `Kitchen`), `D-009` (single combined `GST` line on printed tab bill), `D-010` (Happy Hour start/end cutoff times configurable, not hardcoded).
 
 ---
 
@@ -77,8 +77,10 @@ The data model separates raw imported data from normalized operational records s
 - `tab_id` (FK → `tabs.id`)
 - `menu_item_id` (FK → `menu_items.id`)
 - `routed_station_id` (FK → `stations.id`)
+- `ordered_at` (Timestamp, required — exact time the item was ordered; determines Happy Hour eligibility)
+- `pricing_tier` (Enum: `HAPPY_HOUR` | `NORMAL` — locked at `ordered_at`)
+- `unit_price_inr` (Decimal — locked at `ordered_at`; never repriced at bill-print or tab-close time)
 - `quantity` (Integer)
-- `unit_price_inr` (Decimal — normal or happy hour price)
 - `applied_gst_rate` (Decimal: `0.05` or `0.18`)
 - `line_total_inr` (Decimal)
 - `line_gst_inr` (Decimal)
@@ -93,38 +95,44 @@ The data model separates raw imported data from normalized operational records s
 
 ---
 
-## 3. Menu File Loading Pipeline
+## 3. Order-Time Happy Hour Pricing & Happy Hour Cutoff Crossing (D-002)
 
-Each import run is idempotent, auditable, and produces both a database load and a row-by-row validation report (`docs/menu-import-report.md` and `docs/menu-import-report.csv`).
+Happy Hour pricing is decided **strictly by the `ordered_at` timestamp of each individual line item**, never by the bill-print time or tab-close time. The price is locked at order time and never repriced retroactively.
 
-1. **Read & Preserve Raw Row**
-   - Ingest every row sequentially with its original `Row #`, location string, station string, item name, category, raw price string, and `HH` marker.
-2. **Location & Station Normalization (`D-004`, `D-005`)**
-   - Trim whitespace and normalize case.
-   - Map `"ANJUM"` → `Anjuna`.
-   - Collapse station variants (`KIT`/`Kitchen` → `Kitchen`, `TAN`/`Tandoor` → `Tandoor`, `PIZ`/`Pizza` → `Pizza`).
-   - Apply `station_routing_rules`: route Morjim pizza items to `Kitchen`.
-3. **Price Validation (`D-003`)**
-   - If the price cell is `"MRP"` (case-insensitive) or blank/empty:
-     - Set `normal_price_inr = null`.
-     - Do **not** assign a default or fallback price.
-     - Set `import_status = 'FLAGGED'` and record the exact `flag_reason`.
-   - Otherwise parse numeric value in INR (`₹`).
-4. **Happy Hour (`HH`) Calculation (`D-002`)**
-   - If `category === 'bar'` and marked `"HH"` with no explicit HH price:
-     - `happy_hour_price_inr = Math.round((normal_price_inr * 0.7) / 10) * 10`
-   - If `category === 'food'`:
-     - Ignore `"HH"` completely; leave `happy_hour_price_inr = null`.
-5. **GST Assignment (`D-006`)**
-   - `food` → `5%` (`0.05`)
-   - `bar` → `18%` (`0.18`)
-   - `rental` → `18%` (`0.18`)
-6. **Report Generation**
-   - Export every processed row (both `IMPORTED` and `FLAGGED`) to CSV and Markdown with summary totals: total rows, imported count, flagged count, `"MRP"` count, blank-price count, `ANJUM` normalizations, and Morjim pizza → `Kitchen` routings.
+### Rule
+1. When a bar item marked `"HH"` is added to a tab:
+   - If `ordered_at` is **before** the Happy Hour end cutoff → `pricing_tier = 'HAPPY_HOUR'`, `unit_price_inr` locked to `Math.round((normal_price_inr * 0.7) / 10) * 10` (or the explicit Happy Hour price if provided).
+   - If `ordered_at` is **at or after** the Happy Hour end cutoff → `pricing_tier = 'NORMAL'`, `unit_price_inr` locked to `normal_price_inr`.
+2. Food items are **always** `pricing_tier = 'NORMAL'` regardless of `ordered_at`; Happy Hour never applies to food.
+3. When the tab closes and prints, the bill sums each line item at its own locked `unit_price_inr`. Earlier Happy Hour items are **not** retroactively repriced to normal just because the tab stays open past cutoff.
+
+### Concrete Example (Happy Hour ends 6:00 PM; cutoff configurable per `D-010`)
+| Item | Category | HH Marked | `ordered_at` | `pricing_tier` | Locked `unit_price_inr` |
+|---|---|---|---|---|---|
+| Gin Tonic | bar | Yes | 5:45 PM | `HAPPY_HOUR` | ₹140 (70% of ₹200 → rounded to nearest ₹10) |
+| Whiskey | bar | Yes | 6:15 PM | `NORMAL` | ₹300 |
+| Butter Naan | food | Yes | 5:50 PM | `NORMAL` | ₹120 (HH ignored for food) |
+
+Tab prints at 7:00 PM. The Gin Tonic remains at ₹140 (locked Happy Hour price from 5:45 PM) even though the bill prints after the 6:00 PM cutoff. The Whiskey is ₹300 (normal price from 6:15 PM). No retroactive repricing occurs.
 
 ---
 
-## 4. Measurable Acceptance Targets
+## 4. GST Split & Bill Display (D-006, D-009)
+
+- Internal GST rates confirmed: **Food `5%`**, **Bar `18%`**, **Beach rentals `18%**`.
+- Printed tab bill displays **one combined `GST` line**.
+- Database stores `gst_food_inr`, `gst_bar_inr`, and `gst_rental_inr` separately for internal reporting.
+
+---
+
+## 5. Card-Only INR Payments (D-008)
+
+- Payments are **card-only in Indian Rupees (`₹` / INR)**.
+- No foreign currency conversion, acceptance, or display on bills.
+
+---
+
+## 6. Measurable Acceptance Targets
 
 | # | Target Area | Measurable Acceptance Criterion | Verification Method |
 |---|---|---|---|
@@ -134,10 +142,11 @@ Each import run is idempotent, auditable, and produces both a database load and 
 | 4 | **GST accuracy (`D-006`, `D-009`)** | **0.00 INR** variance on 5% (food), 18% (bar), and 18% (rental) tax math; printed tab bill displays **exactly 1** combined `GST` line while DB stores rate-wise totals separately. | Unit tests + sample printed tab bill inspection. |
 | 5 | **Part payments & currency (`D-007`, `D-008`)** | Partial payment < `grand_total_inr` leaves tab status as `OPEN` with exact `balance_due_inr`; **0** non-INR currency symbols or conversion fields appear on printed bills. | Billing integration test + sample printed tab bill review. |
 | 6 | **Import traceability** | **100%** of rows in the source menu file appear in the exported row-by-row report (`imported + flagged === total rows`). | Row-count reconciliation check on every import run. |
+| 7 | **Happy Hour cutoff crossing (D-002)** | On a mixed tab open past the Happy Hour end time, **100%** of bar items ordered before cutoff lock `HAPPY_HOUR` pricing at `ordered_at`, **100%** ordered at/after cutoff lock `NORMAL` pricing, and bill-print / tab-close time does **not** reprice any line item. | Tab-items lock test + sample bill inspection across cutoff. |
 
 ---
 
-## 5. Risks & Mitigations
+## 7. Risks & Mitigations
 
 | ID | Risk | Severity | Impact | Mitigation |
 |---|---|---|---|---|
@@ -148,18 +157,18 @@ Each import run is idempotent, auditable, and produces both a database load and 
 
 ---
 
-## 6. Build Freeze & Next Checkpoint
+## 8. Build Freeze & Next Checkpoint
 
 - **Build Status:** Frozen at **Slice 1** (no commits past Slice 1 until written approval).
 - **Review Deliverable:** Share link + short summary of this document with Marissa Fernandes by **28 December 2026**, followed by joint review of the menu import report and sample tab bill on **Friday, 1 January 2027 (6 pm)**.
 
 ---
 
-## 7. Related Deliverables (already pushed to GitHub)
+## 9. Related Deliverables (already pushed to GitHub)
 
 | Deliverable | Path | Description |
 |---|---|---|
-| Decision Log update | `DECISION_LOG.md` | Marissa's 2026-12-25 reconfirmation of `D-003`, `D-004`, `D-005`, `D-009` |
+| Decision Log update | `DECISION_LOG.md` | Marissa's 2026-12-25 reconfirmation of `D-003`, `D-004`, `D-005`, `D-009`; 2026-12-26 updates for `D-002` and new `D-010` |
 | Menu Import Report (Markdown) | `docs/menu-import-report.md` | Full row-by-row validation report — 20 rows, 18 imported / 2 flagged |
 | Menu Import Report (CSV) | `docs/menu-import-report.csv` | CSV mirror of the report |
 | Sample Tab Bill (Markdown) | `docs/sample-tab-bill.md` | Mixed guest order with GST, INR-only, partial payment, tab OPEN |
