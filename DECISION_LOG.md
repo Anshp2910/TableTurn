@@ -14,6 +14,14 @@ All decisions, client answers, and working assumptions are tracked here with the
 | D-008 | 2026-12-23 | Foreign currency | Confirmed | **Not supported.** Cards only; bill displays the **INR (₹)** amount only. | Marissa Fernandes (Email, 23 Dec 2026, 2:20 pm) | No multi-currency conversion or display on bills. |
 | D-009 | 2026-12-23 | Bill layout (GST display) | Assumed (Pending) | Display a **single `GST` line** on the printed tab bill until Sunset Shacks decides whether to split by tax rate. | Marissa Fernandes (Email, 23 Dec 2026, 2:20 pm) | Track in Friday 6 pm status note until finalized. |
 
+## Client Reconfirmation — 2026-12-25 (Marissa Fernandes, Operations Manager, Email dated 25 Dec 2026)
+Marissa reconfirmed keeping the four working assumptions as they stand, pending joint review of the full row-by-row menu import report and the sample printed tab bill:
+- **D-003:** Price formats (`MRP` / blank) — do not load a default price; flag for manual review.
+- **D-004:** Duplicate codes & station variants — `ANJUM` → `Anjuna`; collapse station variants.
+- **D-005:** Pizza routing at Morjim — route Morjim pizza items to `Kitchen`.
+- **D-009:** Bill layout (GST display) — single combined `GST` line on the printed bill.
+Status of all four remains **Assumed (Pending)** until the joint review.
+
 ## Open Items for Friday Status Update
 - **D-003:** Confirm final handling/pricing for `"MRP"` and blank menu rows.
 - **D-004:** Confirm canonical station names and `"ANJUM"` → `"Anjuna"` mapping.
