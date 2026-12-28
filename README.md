@@ -1,12 +1,27 @@
 # TableTurn
 
-Restaurant POS API with a multi-tenant data model (Prisma + SQLite) and
-role-based access control.
+Restaurant POS API for **Sunset Shacks LLP** (four beach shacks in North Goa),
+built with TypeScript and Express 5. It contains two parts:
 
-The original Slice 1 endpoints (`/health`, `/menu/import`, `/tab/*`, `/bill/format`,
-`/decision-log`, `/gst-rates`) are kept as-is and still use in-memory stores.
-The tenant-scoped API (`/me`, `/outlets`, `/stations`, `/staff`) is persisted to
-the database and enforces both company isolation and role permissions.
+- **Slice 1 POS flows** (in-memory): menu import and normalization, order-time
+  Happy Hour pricing, tabs with part payments, GST calculation, bill formatting,
+  and the client decision log.
+- **Multi-tenant core** (Prisma + SQLite): companies, outlets, stations, and
+  staff persisted to a database, with company isolation and role-based access
+  control (`OWNER`, `MANAGER`, `STAFF`).
+
+The Slice 1 endpoints (`/health`, `/menu/import`, `/tab/*`, `/bill/format`,
+`/decision-log`, `/gst-rates`) are kept as-is and still use in-memory stores;
+their data resets when the server restarts. The tenant-scoped API (`/me`,
+`/outlets`, `/stations`, `/staff`) is persisted to the database and enforces
+both company isolation and role permissions.
+
+## Tech stack
+
+- Node.js 22+ (verified on Node 26), TypeScript, Express 5
+- Prisma 7 with SQLite (`@prisma/adapter-better-sqlite3`)
+- Vitest for tests
+- Docker (`node:22-bookworm-slim`) for containerized runs
 
 ## Setup
 
@@ -14,6 +29,13 @@ the database and enforces both company isolation and role permissions.
 npm install            # also generates Prisma Client (postinstall)
 npm run prisma:migrate # applies prisma/migrations to the database
 npm run dev            # ts-node src/index.ts
+```
+
+The API listens on `http://localhost:3000` by default. A quick check:
+
+```bash
+curl http://localhost:3000/health
+# {"status":"success","message":"API is healthy"}
 ```
 
 Other scripts:
@@ -25,6 +47,13 @@ Other scripts:
 | `npm test` | Run all Vitest suites, including tenancy/RBAC integration tests |
 | `npm run prisma:generate` | Regenerate Prisma Client into `src/generated/prisma` |
 | `npm run prisma:migrate` | Apply pending migrations (`prisma migrate deploy`) |
+
+### Configuration
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `TABLETURN_DATABASE_URL` | `file:./prisma/dev.db` | SQLite database used by the app and by Prisma CLI commands |
+| `PORT` | `3000` | HTTP port for `npm run dev` and `npm start` |
 
 ### Database
 
@@ -41,8 +70,27 @@ $env:TABLETURN_DATABASE_URL = "file:./prisma/dev.db"
 npm run prisma:migrate
 ```
 
+The schema defines `Company`, `Outlet`, `Station`, and `Staff` (with the
+`StaffRole` enum: `OWNER`, `MANAGER`, `STAFF`).
+
 There is no signup/bootstrap endpoint yet. To create the first company and
 `OWNER` staff row, use Prisma Client or Prisma Studio against the same database.
+
+### Docker
+
+The image applies pending migrations on start and then runs the compiled server.
+
+```bash
+docker build -t tableturn .
+docker run --rm -p 3000:3000 \
+  -v tableturn-data:/data \
+  -e TABLETURN_DATABASE_URL=file:/data/tableturn.db \
+  tableturn
+```
+
+Mount a volume at `/data` and point `TABLETURN_DATABASE_URL` at it to keep data
+across container restarts; without it, the default SQLite file lives inside the
+container and is discarded with the container.
 
 ## Authentication (stub)
 
@@ -57,6 +105,9 @@ The header is resolved against the `Staff` table on every request and supplies
 Role or outlet changes saved in the database take effect on the next request.
 This is a development stub; replace it with real login/session tokens before
 production use.
+
+Only the tenant-scoped routes below use this header. Slice 1 routes are not
+authenticated and not tenant-scoped.
 
 ## Tenant API
 
@@ -118,3 +169,82 @@ Additional rules:
 The permission sets live in `src/services/access-control.service.ts`, the route
 guards in `src/auth/middleware.ts`, the tenant-scoped queries in
 `src/services/tenancy.service.ts`, and the routes in `src/routes/tenant.routes.ts`.
+
+## Slice 1 API (in-memory)
+
+These endpoints implement the approved Slice 1 design and client business rules
+(see `docs/design-document.md` and `DECISION_LOG.md`). They are not
+tenant-scoped, do not require `x-staff-id`, and store data in memory per server
+process.
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/` | API banner (`TableTurn API`) |
+| `GET` | `/health` | Health check |
+| `POST` | `/menu/import` | Import an array of menu rows; normalizes outlets/stations, flags `MRP`/blank prices, computes Happy Hour prices, and returns normalized items plus Markdown/CSV reports |
+| `POST` | `/tab/create` | Create a tab (`{ locationId, tableOrBedRef }`) |
+| `POST` | `/tab/items` | Add items (`{ tabId, items: [{ menuItemId, quantity, orderedAt }] }`); Happy Hour eligibility is locked per item at `orderedAt` |
+| `POST` | `/tab/pay` | Record a partial or full card payment (`{ tabId, amount }`); part payments keep the tab `OPEN` with a balance due |
+| `GET` | `/tab/:tabId` | Tab details with items, totals, the single combined GST line, and the internal GST breakdown |
+| `GET` | `/decision-log` | Client decision log (`D-001` to `D-010`) |
+| `GET` | `/gst-rates` | Configured GST rates (food 5%, bar 18%, beach rentals 18%) |
+| `POST` | `/bill/format` | Format the GST line for a list of items (`{ items, billLayout? }`) |
+
+## Testing
+
+```bash
+npm test
+```
+
+The suite has 121 tests across 4 test files:
+
+- `src/tests/tenancy-rbac.test.ts` — 36 HTTP integration tests that start the
+  Express app on an ephemeral port against a temporary SQLite database (created
+  with `prisma migrate deploy`). They cover cross-company isolation, the full
+  role × permission matrix, MANAGER/OWNER restrictions, STAFF outlet assignment,
+  validation, and foreign-key behaviour. The developer database is not touched.
+- `src/tests/menu-import.test.ts`, `src/tests/tax-calculation.test.ts`, and
+  `src/tests/slice1.test.ts` — service-level tests for menu import
+  normalization, GST/Happy Hour calculations, tabs, and payments.
+
+## Project structure
+
+```
+src/
+  index.ts                     createApp(), Slice 1 routes, error handler
+  auth/                        x-staff-id authentication stub and permission guard
+  db/prisma.ts                 Prisma client factory (better-sqlite3 adapter)
+  http/errors.ts               HttpError and Express error handler
+  routes/tenant.routes.ts      /me, /outlets, /stations, /staff
+  services/
+    access-control.service.ts  role-to-permission map
+    tenancy.service.ts         tenant-scoped queries and validation
+    menu-import.service.ts     Slice 1 menu normalization and reports
+    tax-calculation.service.ts GST calculation and bill formatting
+    tab.service.ts             Slice 1 tabs, orders, payments
+  models/                      Slice 1 domain types
+  tests/                       Vitest suites
+prisma/
+  schema.prisma                Company, Outlet, Station, Staff
+  migrations/                  SQL migrations
+prisma7.config.ts              Prisma CLI configuration
+Dockerfile
+```
+
+## Documentation
+
+- `docs/design-document.md` — approved Slice 1 design, data model, and business rules
+- `DECISION_LOG.md` — client decisions and working assumptions (`D-001` to `D-010`)
+- `docs/week-1-completion.md` — Week 1 requirements and design approval summary
+- `docs/menu-import-report.md` / `.csv` — sample menu import report
+- `docs/sample-tab-bill.md` / `.html` — sample formatted tab bill
+
+## Known limitations
+
+- Authentication is the `x-staff-id` development stub described above; there is
+  no login, session, or token flow yet.
+- Slice 1 endpoints use in-memory stores that are shared by all callers, reset
+  on restart, and are not tenant-scoped.
+- There is no signup/bootstrap endpoint for creating the first company and owner.
+- SQLite is intended for local and single-instance use; a production deployment
+  would move to a networked database.
