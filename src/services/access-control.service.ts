@@ -27,7 +27,10 @@ export type Permission =
   | "staff:read"
   | "staff:create"
   | "staff:update"
-  | "staff:delete";
+  | "staff:delete"
+  | "order:read"
+  | "order:create"
+  | "order:update-status";
 
 export const ALL_PERMISSIONS: readonly Permission[] = [
   "outlet:read",
@@ -42,6 +45,9 @@ export const ALL_PERMISSIONS: readonly Permission[] = [
   "staff:create",
   "staff:update",
   "staff:delete",
+  "order:read",
+  "order:create",
+  "order:update-status",
 ];
 
 export const ROLE_PERMISSIONS: Record<StaffRole, ReadonlySet<Permission>> = {
@@ -59,8 +65,17 @@ export const ROLE_PERMISSIONS: Record<StaffRole, ReadonlySet<Permission>> = {
     "staff:create",
     "staff:update",
     "staff:delete",
+    "order:read",
+    "order:create",
+    "order:update-status",
   ]),
-  STAFF: new Set<Permission>(["outlet:read", "station:read"]),
+  STAFF: new Set<Permission>([
+  "outlet:read",
+  "station:read",
+  "order:read",
+  "order:create",
+  "order:update-status",
+]),
 };
 
 export function isStaffRole(value: unknown): value is StaffRole {
