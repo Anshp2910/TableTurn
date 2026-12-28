@@ -1,0 +1,16 @@
+# Dependencies and build output
+node_modules/
+dist/
+
+# Local SQLite databases and journals (default TABLETURN_DATABASE_URL)
+prisma/*.db
+prisma/*.db-journal
+prisma/*.db-wal
+prisma/*.db-shm
+
+# Prisma Client is generated on install (postinstall / prisma:generate)
+src/generated/prisma/
+
+# Logs and local environment files
+*.log
+.env

@@ -1,0 +1,74 @@
+// TableTurn multi-tenant data model.
+// Every tenant-owned row is scoped to a Company; all data access goes through
+// the company-scoped service layer (src/services/tenancy.service.ts).
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "cjs"
+  // Extensionless imports so tsc emits require("./internal/class") instead of
+  // require("./internal/class.ts"). Must be explicit: without a tsconfig.json
+  // next to the schema (e.g. during `npm install` in a Docker build), Prisma
+  // otherwise defaults to ".ts" imports, which Node cannot load at runtime.
+  importFileExtension = ""
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+enum StaffRole {
+  OWNER
+  MANAGER
+  STAFF
+}
+
+model Company {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  outlets   Outlet[]
+  stations  Station[]
+  staff     Staff[]
+}
+
+model Outlet {
+  id        String    @id @default(cuid())
+  companyId String
+  name      String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  stations  Station[]
+  staff     Staff[]
+
+  @@index([companyId])
+}
+
+model Station {
+  id        String   @id @default(cuid())
+  companyId String
+  outletId  String
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  outlet    Outlet   @relation(fields: [outletId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, outletId])
+}
+
+model Staff {
+  id        String    @id @default(cuid())
+  companyId String
+  outletId  String?
+  email     String    @unique
+  role      StaffRole
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  outlet    Outlet?   @relation(fields: [outletId], references: [id], onDelete: SetNull)
+
+  @@index([companyId])
+}
