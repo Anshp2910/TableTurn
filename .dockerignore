@@ -1,0 +1,10 @@
+node_modules
+dist
+.git
+prisma/*.db
+prisma/*.db-journal
+prisma/*.db-wal
+prisma/*.db-shm
+src/generated
+*.log
+.env
