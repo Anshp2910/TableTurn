@@ -23,6 +23,17 @@ enum StaffRole {
   STAFF
 }
 
+enum MenuCategory {
+  FOOD
+  BAR
+  BEACH_RENTAL
+}
+
+enum ImportStatus {
+  IMPORTED
+  FLAGGED
+}
+
 model Company {
   id        String   @id @default(cuid())
   name      String
@@ -31,6 +42,7 @@ model Company {
   outlets   Outlet[]
   stations  Station[]
   staff     Staff[]
+  menuItems MenuItem[]
 }
 
 model Outlet {
@@ -38,7 +50,7 @@ model Outlet {
   companyId String
   name      String
   createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  updatedAt DateTime @updatedAt
   company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
   stations  Station[]
   staff     Staff[]
@@ -54,7 +66,7 @@ model Station {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  outlet    Outlet   @relation(fields: [outletId], references: [id], onDelete: Cascade)
+   outlet    Outlet   @relation(fields: [outletId], references: [id], onDelete: Cascade)
 
   @@index([companyId, outletId])
 }
@@ -66,9 +78,75 @@ model Staff {
   email     String    @unique
   role      StaffRole
   createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  updatedAt DateTime @updatedAt
   company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  outlet    Outlet?   @relation(fields: [outletId], references: [id], onDelete: SetNull)
+   outlet    Outlet?   @relation(fields: [outletId], references: [id], onDelete: SetNull)
 
   @@index([companyId])
+}
+
+/// MenuItem — normalized menu row, strictly scoped to companyId.
+model MenuItem {
+  id          String    @id @default(cuid())
+  companyId   String
+  stationId   String
+  name        String
+  category    MenuCategory
+  taxCategory MenuCategory // mirrors category; GST rate derived from this
+  isPriceFlagged Boolean  @default(false)
+  priceFlagReason String?   // e.g. "MRP" or "BLANK"
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  // Company relation (scoping)
+  company     Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  // Child collections
+  outletPrices  MenuItemOutletPrice[]
+  timeSlots     MenuItemTimeSlot[]
+  choices       MenuItemChoice[]
+  portions      MenuItemPortion[]
+}
+
+/// MenuItemOutletPrice — price per outlet.
+model MenuItemOutletPrice {
+  id          String @id @default(cuid())
+  menuItem    MenuItem   @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  menuItemId  String
+  companyId   String
+  outletId    String
+  price       Decimal   // nullable: left null when flagged as MRP/blank
+  @@unique([menuItemId, outletId])
+}
+
+/// MenuItemTimeSlot — availability / Happy Hour slots.
+model MenuItemTimeSlot {
+  id          String @id @default(cuid())
+  menuItem    MenuItem   @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  menuItemId  String
+  companyId   String
+  label       String      // e.g. "Breakfast", "All Day", "Happy Hour"
+  startTime   String      // e.g. "09:00", "12:00"
+  endTime     String      // e.g. "11:00", "14:00"
+}
+
+/// MenuItemChoice — add-ons / modifiers / variants.
+model MenuItemChoice {
+  id          String @id @default(cuid())
+  menuItem    MenuItem   @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  menuItemId  String
+  companyId   String
+  name        String
+  priceDelta  Decimal      @default(0) // price adjustment for this choice
+  isRequired  Boolean      @default(false)
+}
+
+/// MenuItemPortion — e.g. Small/Large, Half/Full, Peg/Bottle.
+model MenuItemPortion {
+  id          String @id @default(cuid())
+  menuItem    MenuItem   @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  menuItemId  String
+  companyId   String
+  name        String      // e.g. "Small", "Large", "Half", "Full", "Peg", "Bottle"
+  price       Decimal?    // optional override price per portion
 }

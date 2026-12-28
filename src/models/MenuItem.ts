@@ -16,6 +16,7 @@ export interface MenuItem {
   happyHourPriceInr: number | null;    // HH price for bar items, null otherwise
   importStatus: 'IMPORTED' | 'FLAGGED';
   flagReason?: string | undefined;
+  isPriceFlagged: boolean;             // true when price is MRP/blank, defaults to false
   // Raw input preserved for audit/report
   rawCode: string;
   rawName: string;
