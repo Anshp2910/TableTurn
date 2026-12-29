@@ -1,3 +1,4 @@
+import { createOrderRouter } from "./routes/order.routes";
 import express, { Request, Response } from "express";
 import {
   processMenuRowWithStores,
@@ -441,7 +442,9 @@ export function createApp(deps: AppDependencies = {}): express.Express {
   });
 
   const prisma = deps.prisma ?? createPrismaClient();
+
   app.use(createTenantRouter(prisma));
+  app.use("/orders", createOrderRouter(prisma));
 
   // Central error handler: HttpError -> status/JSON; malformed JSON -> 400.
   app.use(errorHandler);
