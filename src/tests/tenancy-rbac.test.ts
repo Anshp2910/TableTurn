@@ -167,11 +167,16 @@ function emailsOf(value: unknown): string[] {
 }
 
 async function resetAndSeed(): Promise<void> {
-  // Children first so this works regardless of FK cascade configuration.
-  await prisma.staff.deleteMany();
-  await prisma.station.deleteMany();
-  await prisma.outlet.deleteMany();
-  await prisma.company.deleteMany();
+  // Delete orders and menu records before deleting staff and companies.
+await prisma.orderItem.deleteMany();
+await prisma.order.deleteMany();
+await prisma.menuItemOutletPrice.deleteMany();
+await prisma.menuItem.deleteMany();
+
+await prisma.staff.deleteMany();
+await prisma.station.deleteMany();
+await prisma.outlet.deleteMany();
+await prisma.company.deleteMany();
 
   const companyA = await prisma.company.create({
     data: { name: "Sunset Shacks LLP" },
@@ -641,7 +646,13 @@ const EXPECTED_PERMISSIONS: Record<StaffRole, readonly Permission[]> = {
   // and covered in the "MANAGER restrictions" block below.
   OWNER: ALL_PERMISSIONS,
   MANAGER: ALL_PERMISSIONS,
-  STAFF: ["outlet:read", "station:read"],
+  STAFF: [
+  "outlet:read",
+  "station:read",
+  "order:read",
+  "order:create",
+  "order:update-status",
+],
 };
 
 const ROLE_ACTORS: Record<StaffRole, keyof SeedIds> = {
@@ -781,6 +792,30 @@ const matrixCases: MatrixCase[] = [
       });
       return { path: `/staff/${staff.id}` };
     },
+  },
+    {
+    permission: "order:read",
+    method: "GET",
+    allowedStatus: 200,
+    build: async () => ({ path: "/orders" }),
+  },
+  {
+    permission: "order:create",
+    method: "POST",
+    allowedStatus: 400,
+    build: async () => ({
+      path: "/orders",
+      body: { source: "COUNTER", items: [] },
+    }),
+  },
+  {
+    permission: "order:update-status",
+    method: "PATCH",
+    allowedStatus: 404,
+    build: async () => ({
+      path: "/orders/missing-order/status",
+      body: { status: "PREPARING" },
+    }),
   },
 ];
 
@@ -1534,5 +1569,151 @@ describe("foreign keys", () => {
     expect(
       await prisma.staff.count({ where: { companyId: seed.companyAId } })
     ).toBe(5);
+  });
+});
+
+
+
+describe("Order management", () => {
+  async function createPricedMenuItem(name: string, price: number) {
+    const menuItem = await prisma.menuItem.create({
+      data: {
+        companyId: seed.companyAId,
+        stationId: seed.stationA1Id,
+        name,
+        category: "FOOD",
+        taxCategory: "FOOD",
+      },
+    });
+
+    await prisma.menuItemOutletPrice.create({
+      data: {
+        menuItemId: menuItem.id,
+        companyId: seed.companyAId,
+        outletId: seed.outletA1Id,
+        price,
+      },
+    });
+
+    return menuItem.id;
+  }
+
+  it("creates an order and calculates its total using database prices", async () => {
+    const item1 = await createPricedMenuItem("Burger", 100);
+    const item2 = await createPricedMenuItem("Pizza", 150);
+
+    const response = await api("POST", "/orders", {
+      staffId: seed.staffAId,
+      body: {
+        source: "COUNTER",
+        totalAmount: 1,
+        items: [
+          { menuItemId: item1, quantity: 2 },
+          { menuItemId: item2, quantity: 1 },
+        ],
+      },
+    });
+
+    expect(response.status).toBe(201);
+
+    const order = asRecord(response.body);
+    expect(Number(order.totalAmount)).toBe(350);
+
+    const items = asArray(order.items);
+    expect(items).toHaveLength(2);
+  });
+
+  it("accepts all four supported order sources", async () => {
+    const itemId = await createPricedMenuItem("Sandwich", 120);
+
+    const sources = ["COUNTER", "CAPTAIN", "TABLE_QR", "ORDER_DESK"];
+
+    for (const source of sources) {
+      const response = await api("POST", "/orders", {
+        staffId: seed.staffAId,
+        body: {
+          source,
+          items: [{ menuItemId: itemId, quantity: 1 }],
+        },
+      });
+
+      expect(response.status).toBe(201);
+      expect(asRecord(response.body).source).toBe(source);
+    }
+  });
+
+  it("rejects invalid status transitions without changing the order", async () => {
+    const itemId = await createPricedMenuItem("Pasta", 200);
+
+    const created = await api("POST", "/orders", {
+      staffId: seed.staffAId,
+      body: {
+        source: "COUNTER",
+        items: [{ menuItemId: itemId, quantity: 1 }],
+      },
+    });
+
+    expect(created.status).toBe(201);
+
+    const orderId = String(asRecord(created.body).id);
+
+    const response = await api("PATCH", `/orders/${orderId}/status`, {
+      staffId: seed.staffAId,
+      body: { status: "SERVED" },
+    });
+
+    expect(response.status).toBe(400);
+
+    const savedOrder = await prisma.order.findUnique({
+      where: { id: orderId },
+    });
+
+    expect(savedOrder?.status).toBe("PLACED");
+  });
+  it("rejects an order with an invalid quantity", async () => {
+    const menuItemId = await createPricedMenuItem("Test Item", 100);
+
+    const response = await api("POST", "/orders", {
+      staffId: seed.staffAId,
+      body: {
+        source: "COUNTER",
+        items: [{ menuItemId, quantity: 0 }],
+      },
+    });
+
+    expect(response.status).toBe(400);
+
+    const orderCount = await prisma.order.count();
+    expect(orderCount).toBe(0);
+  });
+    it("does not allow another company's staff to access an order", async () => {
+    const menuItemId = await createPricedMenuItem("Burger", 100);
+
+    const createResponse = await api("POST", "/orders", {
+      staffId: seed.staffAId,
+      body: {
+        source: "COUNTER",
+        items: [{ menuItemId, quantity: 1 }],
+      },
+    });
+
+    expect(createResponse.status).toBe(201);
+
+    const createdOrder = asRecord(createResponse.body);
+    const orderId = createdOrder.id as string;
+
+    const response = await api("GET", "/orders", {
+      staffId: seed.staffBId,
+    });
+
+    expect(response.status).toBe(200);
+    expect(asArray(response.body)).toHaveLength(0);
+
+    const statusResponse = await api("PATCH", `/orders/${orderId}/status`, {
+      staffId: seed.staffBId,
+      body: { status: "PREPARING" },
+    });
+
+    expect(statusResponse.status).toBe(404);
   });
 });

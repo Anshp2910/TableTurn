@@ -34,6 +34,21 @@ enum ImportStatus {
   FLAGGED
 }
 
+enum OrderSource {
+  COUNTER
+  CAPTAIN
+  TABLE_QR
+  ORDER_DESK
+}
+
+enum OrderStatus {
+  PLACED
+  PREPARING
+  READY
+  SERVED
+  CANCELLED
+}
+
 model Company {
   id        String   @id @default(cuid())
   name      String
@@ -43,6 +58,7 @@ model Company {
   stations  Station[]
   staff     Staff[]
   menuItems MenuItem[]
+  orders    Order[]
 }
 
 model Outlet {
@@ -54,6 +70,7 @@ model Outlet {
   company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
   stations  Station[]
   staff     Staff[]
+  orders Order[]
 
   @@index([companyId])
 }
@@ -81,6 +98,7 @@ model Staff {
   updatedAt DateTime @updatedAt
   company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
    outlet    Outlet?   @relation(fields: [outletId], references: [id], onDelete: SetNull)
+   createdOrders Order[]
 
   @@index([companyId])
 }
@@ -106,6 +124,7 @@ model MenuItem {
   timeSlots     MenuItemTimeSlot[]
   choices       MenuItemChoice[]
   portions      MenuItemPortion[]
+  orderItems    OrderItem[]
 }
 
 /// MenuItemOutletPrice — price per outlet.
@@ -149,4 +168,38 @@ model MenuItemPortion {
   companyId   String
   name        String      // e.g. "Small", "Large", "Half", "Full", "Peg", "Bottle"
   price       Decimal?    // optional override price per portion
+}
+
+model Order {
+  id               String      @id @default(cuid())
+  companyId        String
+  outletId         String
+  createdByStaffId String
+  source           OrderSource
+  status           OrderStatus @default(PLACED)
+  totalAmount      Decimal
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  company          Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  outlet           Outlet     @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  createdBy        Staff      @relation(fields: [createdByStaffId], references: [id])
+  items            OrderItem[]
+
+  @@index([companyId, outletId])
+  @@index([companyId, status])
+}
+
+model OrderItem {
+  id          String   @id @default(cuid())
+  orderId     String
+  menuItemId  String
+  quantity    Int
+  unitPrice   Decimal
+  lineTotal   Decimal
+
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItem    MenuItem @relation(fields: [menuItemId], references: [id])
+
+  @@index([orderId])
 }
