@@ -41,3 +41,21 @@ Marissa Fernandes formally **approved Design Document v1.1** and **authorized bu
 - **D-004:** Confirm canonical station names and `"ANJUM"` → `"Anjuna"` mapping.
 - **D-005:** Confirm permanent routing for Morjim pizza items.
 - **D-009:** Confirm whether the final printed bill should show a single `GST` line or rate-wise breakdown (5% / 18%).
+  
+D-011 – Happy Hour Time Windows
+
+Status: Open
+
+The client confirmed that Happy Hour time windows have not yet been decided. Until further confirmation, the existing Happy Hour marking on the tab bill must remain unchanged.
+
+D-012 – Happy Hour Pricing Across Outlets
+
+Status: Working Assumption
+
+Until the client confirms otherwise, the team will assume that the same Happy Hour pricing rules apply across all four outlets.
+
+D-013 – Happy Hour Drinks and Beach Party Pass
+
+Status: Confirmed
+
+Happy Hour drinks are not included in the beach party pass. This is consistent with the client's previous clarification under CR-002.
